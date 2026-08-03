@@ -1,54 +1,46 @@
-using Microsoft.Extensions.Hosting;
-using RabbitMQ.Client;
-using RabbitMQ.Client.Events;
-using System.Text;
-using System.Text.Json;
-using Payment.Application.DTOs;
+using BuildingBlocks.Infrastructure.Messaging;
 using MediatR;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Newtonsoft.Json;
 using Payment.Application.Commands.CreatePayment;
 
 namespace Payment.Infrastructure.Messaging;
 
-public class BookingConfirmedConsumer : BackgroundService
+/// <summary>
+/// Creates a pending payment once Booking confirms a reservation for payment.
+/// </summary>
+internal sealed class BookingConfirmedConsumer : RabbitMqConsumerService
 {
-    private readonly IConnection _connection;
-    private readonly IMediator _mediator;
-
-    public BookingConfirmedConsumer(IConnection connection, IMediator mediator)
-    {
-        _connection = connection;
-        _mediator = mediator;
-    }
-
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        var channel = _connection.CreateModel();
-        channel.ExchangeDeclare("booking.exchange", ExchangeType.Direct);
-        channel.QueueDeclare("booking.confirmed.queue", durable: true, exclusive: false, autoDelete: false);
-        channel.QueueBind("booking.confirmed.queue", "booking.exchange", "booking.confirmed");
-
-        var consumer = new EventingBasicConsumer(channel);
-        consumer.Received += async (model, ea) =>
+    public BookingConfirmedConsumer(
+        IServiceProvider serviceProvider,
+        IRabbitMqConnectionAccessor connectionAccessor,
+        ILogger<BookingConfirmedConsumer> logger)
+        : base(serviceProvider, connectionAccessor, new RabbitMqConsumerOptions
         {
-            var body = ea.Body.ToArray();
-            var messageJson = Encoding.UTF8.GetString(body);
-
-            // Deserialize to local DTO
-            var bookingEvent = JsonSerializer.Deserialize<BookingConfirmedDto>(messageJson);
-            if (bookingEvent is null) return;
-
-            // Send CreatePaymentCommand to Application layer
-            var command = new CreatePaymentCommand(
-                bookingEvent.BookingId,
-                bookingEvent.TotalAmount,
-                "USD" // or map currency if sent in DTO
-            );
-
-            await _mediator.Send(command, stoppingToken);
-        };
-
-        channel.BasicConsume(queue: "booking.confirmed.queue", autoAck: true, consumer: consumer);
-
-        return Task.CompletedTask;
+            Exchange = MessagingConventions.Exchanges.Booking,
+            Queue = "payment.booking-confirmed",
+            RoutingKeys = [MessagingConventions.RoutingKeys.BookingConfirmed]
+        }, logger)
+    {
     }
+
+    protected override async Task HandleMessageAsync(
+        string messageJson,
+        IServiceProvider scopedServices,
+        CancellationToken cancellationToken)
+    {
+        var message = JsonConvert.DeserializeObject<BookingConfirmedMessage>(messageJson);
+        if (message is null || message.BookingId == Guid.Empty)
+        {
+            throw new InvalidOperationException("Malformed booking.confirmed message payload.");
+        }
+
+        var sender = scopedServices.GetRequiredService<ISender>();
+        await sender.Send(
+            new CreatePaymentCommand(message.BookingId, message.TotalAmount, "USD"),
+            cancellationToken);
+    }
+
+    private sealed record BookingConfirmedMessage(Guid BookingId, decimal TotalAmount);
 }

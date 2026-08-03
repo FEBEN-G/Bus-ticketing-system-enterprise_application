@@ -1,3 +1,6 @@
 namespace Payment.Domain.Events;
 
-public record PaymentFailed(Guid PaymentId, Guid BookingId, string Reason);
+public sealed record PaymentFailed(Guid PaymentId, Guid BookingId, string Reason) : IDomainEvent
+{
+    public DateTime OccurredOn { get; } = DateTime.UtcNow;
+}

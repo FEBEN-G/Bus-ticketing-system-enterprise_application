@@ -1,12 +1,13 @@
+using BuildingBlocks.Web.Auth;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Trip.Application.Commands.CreateTrip;
 using Trip.Application.Commands.UpdateTrip;
 using Trip.Application.Commands.CancelTrip;
-using Trip.Application.Commands.ReserveSeat;
-using Trip.Application.Commands.ReleaseSeat;
 using Trip.Application.Queries.GetTripById;
 using Trip.Application.Queries.GetTripSeats;
+using Trip.Application.Queries.ListTrips;
 using Trip.Application.Commands.CompleteTrip;
 using Trip.Domain.ValueObjects;
 
@@ -23,8 +24,16 @@ public sealed class TripsController : ControllerBase
         _mediator = mediator;
     }
 
-    // POST /trips
+    [HttpGet]
+    [Authorize(Policy = AuthorizationPolicies.AuthenticatedAccess)]
+    public async Task<IActionResult> ListTrips()
+    {
+        var trips = await _mediator.Send(new ListTripsQuery());
+        return Ok(trips);
+    }
+
     [HttpPost]
+    [Authorize(Policy = AuthorizationPolicies.ProviderAccess)]
     public async Task<IActionResult> CreateTrip([FromBody] CreateTripRequest request)
     {
         var tripId = Guid.NewGuid();
@@ -46,17 +55,16 @@ public sealed class TripsController : ControllerBase
         );
     }
 
-
-    // GET /trips/{id}
     [HttpGet("{id:guid}")]
+    [Authorize(Policy = AuthorizationPolicies.PassengerAccess)]
     public async Task<IActionResult> GetTripById(Guid id)
     {
         var result = await _mediator.Send(new GetTripByIdQuery(id));
         return result is null ? NotFound() : Ok(result);
     }
 
-    // PUT /trips/{id}
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = AuthorizationPolicies.ProviderAccess)]
     public async Task<IActionResult> UpdateTrip(Guid id, [FromBody] UpdateTripRequest request)
     {
         var command = new UpdateTripCommand(
@@ -71,36 +79,23 @@ public sealed class TripsController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = AuthorizationPolicies.ProviderAccess)]
     public async Task<IActionResult> CancelTrip(Guid id)
     {
-        try
-        {
-            await _mediator.Send(new CancelTripCommand(id));
-            return NoContent();
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+        await _mediator.Send(new CancelTripCommand(id));
+        return NoContent();
     }
 
-    // POST /trips/{id}/complete
     [HttpPost("{id:guid}/complete")]
+    [Authorize(Policy = AuthorizationPolicies.ProviderAccess)]
     public async Task<IActionResult> CompleteTrip(Guid id)
     {
-        try
-        {
-            await _mediator.Send(new CompleteTripCommand(id));
-            return NoContent();
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+        await _mediator.Send(new CompleteTripCommand(id));
+        return NoContent();
     }
 
-    // GET /trips/{id}/seats
     [HttpGet("{id:guid}/seats")]
+    [Authorize(Policy = AuthorizationPolicies.PassengerAccess)]
     public async Task<IActionResult> GetTripSeats(Guid id)
     {
         var seats = await _mediator.Send(new GetTripSeatsQuery(id));

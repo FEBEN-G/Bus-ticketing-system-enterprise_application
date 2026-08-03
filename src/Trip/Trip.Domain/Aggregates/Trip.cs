@@ -5,7 +5,7 @@ using Trip.Domain.Entities;
 
 namespace Trip.Domain.Aggregates;
 
-public class Trip
+public class Trip : IHasDomainEvents
 {
     private readonly List<Seat> _seats = new();
     private readonly List<IDomainEvent> _domainEvents = new();
@@ -21,7 +21,7 @@ public class Trip
     public Guid RouteId { get; private set; }
 
     public IReadOnlyCollection<Seat> Seats => _seats.AsReadOnly();
-    
+
     public IReadOnlyList<IDomainEvent> GetDomainEvents() => _domainEvents.ToList();
     public void ClearDomainEvents() => _domainEvents.Clear();
 
@@ -120,5 +120,3 @@ public class Trip
         _domainEvents.Add(new TripCompleted(TripId));
     }
 }
-
-

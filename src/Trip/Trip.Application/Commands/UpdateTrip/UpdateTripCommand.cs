@@ -8,4 +8,4 @@ public sealed record UpdateTripCommand(
     TravelDateTime NewDepartureTime,
     TravelDateTime NewArrivalTime,
     TripPrice NewPrice
-) : IRequest;
+) : IRequest<Unit>;

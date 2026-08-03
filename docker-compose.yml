@@ -1,33 +1,201 @@
+name: bus-ticketing-system
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+    keycloak:
+      condition: service_started
+
+x-common-env: &common-env
+  ASPNETCORE_ENVIRONMENT: Development
+  Keycloak__Authority: http://keycloak:8080/realms/bus-ticketing
+  Keycloak__ValidIssuer: http://localhost:8080/realms/bus-ticketing
+  RabbitMq__HostName: rabbitmq
+  RabbitMq__Port: "5672"
+  RabbitMq__UserName: ${RABBITMQ_USER}
+  RabbitMq__Password: ${RABBITMQ_PASSWORD}
+
 services:
   postgres:
     image: postgres:15-alpine
     container_name: bus_system_postgres
     environment:
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: admin
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
       - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/postgres-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   rabbitmq:
     image: rabbitmq:3-management
     container_name: bus_system_rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
     ports:
       - "5673:5672"
       - "15673:15672"
+    healthcheck:
+      # Wait until AMQP port is actually accepting connections (not just process up).
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+      start_period: 40s
 
   keycloak:
     image: quay.io/keycloak/keycloak:24.0.5
     container_name: bus_system_keycloak
     command: start-dev --import-realm
     environment:
-      KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: admin
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
     ports:
       - "8080:8080"
     volumes:
-      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm.json
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm.json:ro
+
+  gateway:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: src/Gateway/Dockerfile
+    container_name: bus_system_gateway
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Cors__AllowedOrigins__0: http://localhost:3000
+      Cors__AllowedOrigins__1: http://localhost:5173
+      Cors__AllowedOrigins__2: http://localhost:4200
+      Cors__AllowedOrigins__3: http://127.0.0.1:3000
+      Cors__AllowedOrigins__4: http://127.0.0.1:5173
+      Cors__AllowedOrigins__5: http://127.0.0.1:4200
+      Frontend__KeycloakAuthority: http://localhost:8080/realms/bus-ticketing
+      Frontend__KeycloakClientId: bus-ticketing-app
+    ports:
+      - "8000:8080"
+    depends_on:
+      booking-api:
+        condition: service_started
+      trip-api:
+        condition: service_started
+      busprovider-api:
+        condition: service_started
+      payment-api:
+        condition: service_started
+      passenger-api:
+        condition: service_started
+      notification-api:
+        condition: service_started
+      dispute-api:
+        condition: service_started
+      rating-api:
+        condition: service_started
+
+  booking-api:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: src/Booking/Dockerfile
+    container_name: bus_system_booking_api
+    environment:
+      <<: *common-env
+      ConnectionStrings__Database: Host=postgres;Port=5432;Database=booking_db;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      Keycloak__Audience: booking-api
+      ExternalServices__TripApiUrl: http://trip-api:8080
+      ExternalServices__PassengerApiUrl: http://passenger-api:8080
+
+  trip-api:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: src/Trip/Dockerfile
+    container_name: bus_system_trip_api
+    environment:
+      <<: *common-env
+      ConnectionStrings__Database: Host=postgres;Port=5432;Database=trip_db;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      Keycloak__Audience: trip-api
+      ExternalServices__BusProviderApiUrl: http://busprovider-api:8080
+
+  busprovider-api:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: src/BusProvider/Dockerfile
+    container_name: bus_system_busprovider_api
+    environment:
+      <<: *common-env
+      ConnectionStrings__Database: Host=postgres;Port=5432;Database=busprovider_db;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      Keycloak__Audience: busprovider-api
+
+  payment-api:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: src/Payment/Dockerfile
+    container_name: bus_system_payment_api
+    environment:
+      <<: *common-env
+      ConnectionStrings__Database: Host=postgres;Port=5432;Database=payment_db;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      Keycloak__Audience: payment-api
+      RECEIPT_STORAGE_PATH: /app/data/receipts
+    volumes:
+      - payment_receipts:/app/data/receipts
+
+  passenger-api:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: src/Passenger/Dockerfile
+    container_name: bus_system_passenger_api
+    environment:
+      <<: *common-env
+      ConnectionStrings__Database: Host=postgres;Port=5432;Database=passenger_db;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      Keycloak__Audience: passenger-api
+
+  notification-api:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: src/Notification/Dockerfile
+    container_name: bus_system_notification_api
+    environment:
+      <<: *common-env
+      ConnectionStrings__Database: Host=postgres;Port=5432;Database=notification_db;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      Keycloak__Audience: notification-api
+
+  dispute-api:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: src/Dispute/Dockerfile
+    container_name: bus_system_dispute_api
+    environment:
+      <<: *common-env
+      ConnectionStrings__Database: Host=postgres;Port=5432;Database=dispute_db;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      Keycloak__Audience: dispute-api
+
+  rating-api:
+    <<: *service-defaults
+    build:
+      context: .
+      dockerfile: src/Rating/Dockerfile
+    container_name: bus_system_rating_api
+    environment:
+      <<: *common-env
+      ConnectionStrings__Database: Host=postgres;Port=5432;Database=rating_db;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      Keycloak__Audience: rating-api
 
 volumes:
   postgres_data:
+  payment_receipts:

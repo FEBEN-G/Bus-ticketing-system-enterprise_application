@@ -1,42 +1,45 @@
+using BuildingBlocks.Infrastructure;
+using BuildingBlocks.Infrastructure.Persistence;
+using BuildingBlocks.Infrastructure.Messaging;
+using BuildingBlocks.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Quartz;
-using Payment.Application.Interfaces;
+using Payment.Application.Abstractions;
+using Payment.Domain.Events;
 using Payment.Domain.Repositories;
 using Payment.Infrastructure.Messaging;
 using Payment.Infrastructure.Persistence;
 using Payment.Infrastructure.Repositories;
+using Payment.Infrastructure.Storage;
 
-namespace Payment.Infrastructure
+namespace Payment.Infrastructure;
+
+public static class DependencyInjection
 {
-    public static class DependencyInjection
+    public static IServiceCollection AddInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration)
     {
-        public static IServiceCollection AddPaymentInfrastructure(
-            this IServiceCollection services,
-            string connectionString)
+        var connectionString = PostgresConnectionString.Resolve(configuration, "payment_db");
+
+        services.AddDbContext<PaymentDbContext>(options =>
+            options.UseNpgsql(connectionString));
+
+        services.AddScoped<IPaymentRepository, PaymentRepository>();
+        services.AddSingleton<IReceiptStorage, LocalReceiptStorage>();
+
+        services.AddRabbitMqMessaging<PaymentDbContext>(configuration);
+
+        services.AddOutboxProcessing<PaymentDbContext>(outbox =>
         {
-            services.AddDbContext<PaymentDbContext>(options =>
-                options.UseNpgsql(connectionString));
+            outbox.ExchangeName = MessagingConventions.Exchanges.Payment;
+            outbox.MapEvent<PaymentCompleted>(MessagingConventions.RoutingKeys.PaymentCompleted);
+            outbox.MapEvent<PaymentFailed>(MessagingConventions.RoutingKeys.PaymentFailed);
+        });
 
-            services.AddScoped<IPaymentRepository, PaymentRepository>();
-            services.AddSingleton<IEventPublisher, RabbitMQPublisher>();
-            // services.AddSingleton<BookingConfirmedForPaymentConsumer>();
-            services.AddHostedService<BookingConfirmedConsumer>();
+        services.AddHostedService<BookingConfirmedConsumer>();
 
-            // Quartz for Outbox
-            services.AddQuartz(q =>
-            {
-                var jobKey = new global::Quartz.JobKey(nameof(Outbox.ProcessOutboxMessagesJob));
-                q.AddJob<Outbox.ProcessOutboxMessagesJob>(opts => opts.WithIdentity(jobKey));
-                q.AddTrigger(opts => opts
-                    .ForJob(jobKey)
-                    .WithIdentity("Payment-Outbox-Trigger")
-                    .WithSimpleSchedule(x => x.WithIntervalInSeconds(5).RepeatForever()));
-            });
-
-            services.AddQuartzHostedService(q => q.WaitForJobsToComplete = true);
-
-            return services;
-        }
+        return services;
     }
 }

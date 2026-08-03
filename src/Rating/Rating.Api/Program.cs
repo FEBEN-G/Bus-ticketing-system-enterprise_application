@@ -1,57 +1,41 @@
-using MediatR;
+using Rating.Application;
 using Rating.Infrastructure;
-using Rating.Application.Commands.CreateRating;
+using Rating.Infrastructure.Persistence;
+using BuildingBlocks.Web;
+using BuildingBlocks.Web.Auth;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Controllers
+builder.UseStructuredLogging("rating-api");
+
 builder.Services.AddControllers();
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure(builder.Configuration);
 
-// Swagger
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
-
-// MediatR
-builder.Services.AddMediatR(typeof(CreateRatingCommand).Assembly);
-
-builder.Services.AddRatingInfrastructure(
-    builder.Configuration.GetConnectionString("RatingDb")
-);
-
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.Authority = builder.Configuration["Keycloak:Authority"];
-        options.Audience = builder.Configuration["Keycloak:Audience"];
-        options.RequireHttpsMetadata = false;
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidateAudience = true,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true
-        };
-    });
-
-builder.Services.AddAuthorization();
+builder.Services.AddKeycloakAuthentication(builder.Configuration, builder.Environment);
+builder.Services.AddGlobalErrorHandling();
+builder.Services.AddDefaultHealthChecks(builder.Configuration);
+builder.Services.AddSwaggerWithJwt("Rating API");
 
 var app = builder.Build();
 
-// Automatically create database and run migrations
 using (var scope = app.Services.CreateScope())
 {
-    var context = scope.ServiceProvider.GetRequiredService<Rating.Infrastructure.Persistence.RatingDbContext>();
-    context.Database.Migrate();
+    var dbContext = scope.ServiceProvider.GetRequiredService<RatingDbContext>();
+    await dbContext.Database.MigrateAsync();
 }
 
-// Middleware
+app.UseServiceDefaults();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    app.UseSwaggerUI();
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("/swagger/v1/swagger.json", "Rating API V1");
+        options.RoutePrefix = string.Empty;
+    });
 }
 
 app.UseHttpsRedirection();
@@ -62,4 +46,3 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
-

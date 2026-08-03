@@ -1,6 +1,7 @@
-using Microsoft.Extensions.DependencyInjection;
-using global::Booking.Domain;
+using BuildingBlocks.Application.Validation;
 using FluentValidation;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Booking.Application;
 
@@ -14,6 +15,7 @@ public static class DependencyInjection
         });
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
 
         return services;
     }

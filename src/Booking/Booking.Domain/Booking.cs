@@ -58,8 +58,7 @@ public sealed class Booking : Entity
         Status = BookingStatus.Confirmed;
         ConfirmedOnUtc = utcNow;
 
-        RaiseDomainEvent(new BookingConfirmedDomainEvent(Id,TotalPrice.Amount));
-        // NEW: Notification Event
+        RaiseDomainEvent(new BookingConfirmedForPaymentEvent(Id, TotalPrice.Amount));
         RaiseDomainEvent(new BookingConfirmedForNotificationEvent(Id, PassengerId));
     }
 
@@ -96,5 +95,7 @@ public sealed class Booking : Entity
         }
 
         Status = BookingStatus.Completed;
+
+        RaiseDomainEvent(new BookingCompletedEvent(Id, PassengerId, TripId, TotalPrice.Amount));
     }
 }

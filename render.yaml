@@ -1,0 +1,306 @@
+# Render Blueprint — Bus Ticketing backend (paid workspace / private networking required)
+# Docs: docs/render-deploy.md
+#
+# Prerequisites before first apply:
+#   1. CloudAMQP free Tiny instance (set RABBITMQ_* in the dashboard)
+#   2. After Postgres is up, run docker/postgres-init.sql once (see docs)
+#   3. Set KEYCLOAK_HOSTNAME to your keycloak service URL host (e.g. bus-keycloak.onrender.com)
+#   4. Set FRONTEND_ORIGIN to your frontend https://…onrender.com URL
+#   5. Deploy frontend Blueprint in bus-ticketing-system/ separately
+
+previews:
+  generation: off
+
+databases:
+  - name: bus-ticketing-db
+    plan: basic-256mb
+    postgresMajorVersion: "15"
+    databaseName: bus_ticketing
+    user: bus_admin
+
+envVarGroups:
+  - name: bus-shared
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: DB_HOST
+        fromDatabase:
+          name: bus-ticketing-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: bus-ticketing-db
+          property: port
+      - key: DB_USER
+        fromDatabase:
+          name: bus-ticketing-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: bus-ticketing-db
+          property: password
+      - key: DB_SSL_MODE
+        value: Require
+      - key: RabbitMq__HostName
+        sync: false
+      - key: RabbitMq__Port
+        value: "5671"
+      - key: RabbitMq__UserName
+        sync: false
+      - key: RabbitMq__Password
+        sync: false
+      - key: RabbitMq__UseSsl
+        value: "true"
+      - key: RabbitMq__VirtualHost
+        sync: false
+      - key: Keycloak__Authority
+        sync: false
+      - key: Keycloak__ValidIssuer
+        sync: false
+
+services:
+  # ---------- Keycloak (public) ----------
+  - type: web
+    name: bus-keycloak
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./keycloak/Dockerfile
+    dockerContext: ./keycloak
+    # Keycloak health lives on the management port by default; skip HTTP health probe.
+    envVars:
+      - key: KEYCLOAK_ADMIN
+        sync: false
+      - key: KEYCLOAK_ADMIN_PASSWORD
+        sync: false
+      - key: KC_HOSTNAME
+        sync: false
+      - key: KC_HOSTNAME_STRICT
+        value: "false"
+      - key: KC_HTTP_ENABLED
+        value: "true"
+      - key: KC_PROXY_HEADERS
+        value: xforwarded
+      - key: KC_HEALTH_ENABLED
+        value: "true"
+      - key: PORT
+        value: "8080"
+
+  # ---------- Private APIs ----------
+  - type: pserv
+    name: booking-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./src/Booking/Dockerfile
+    dockerContext: .
+    envVars:
+      - fromGroup: bus-shared
+      - key: DB_NAME
+        value: booking_db
+      - key: Keycloak__Audience
+        value: booking-api
+      - key: ExternalServices__TripApiUrl
+        fromService:
+          name: trip-api
+          type: pserv
+          property: hostport
+      - key: ExternalServices__PassengerApiUrl
+        fromService:
+          name: passenger-api
+          type: pserv
+          property: hostport
+      - key: PORT
+        value: "8080"
+      - key: ASPNETCORE_URLS
+        value: http://+:8080
+
+  - type: pserv
+    name: trip-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./src/Trip/Dockerfile
+    dockerContext: .
+    envVars:
+      - fromGroup: bus-shared
+      - key: DB_NAME
+        value: trip_db
+      - key: Keycloak__Audience
+        value: trip-api
+      - key: ExternalServices__BusProviderApiUrl
+        fromService:
+          name: busprovider-api
+          type: pserv
+          property: hostport
+      - key: PORT
+        value: "8080"
+      - key: ASPNETCORE_URLS
+        value: http://+:8080
+
+  - type: pserv
+    name: busprovider-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./src/BusProvider/Dockerfile
+    dockerContext: .
+    envVars:
+      - fromGroup: bus-shared
+      - key: DB_NAME
+        value: busprovider_db
+      - key: Keycloak__Audience
+        value: busprovider-api
+      - key: PORT
+        value: "8080"
+      - key: ASPNETCORE_URLS
+        value: http://+:8080
+
+  - type: pserv
+    name: payment-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./src/Payment/Dockerfile
+    dockerContext: .
+    disk:
+      name: payment-receipts
+      mountPath: /app/data/receipts
+      sizeGB: 1
+    envVars:
+      - fromGroup: bus-shared
+      - key: DB_NAME
+        value: payment_db
+      - key: Keycloak__Audience
+        value: payment-api
+      - key: RECEIPT_STORAGE_PATH
+        value: /app/data/receipts
+      - key: PORT
+        value: "8080"
+      - key: ASPNETCORE_URLS
+        value: http://+:8080
+
+  - type: pserv
+    name: passenger-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./src/Passenger/Dockerfile
+    dockerContext: .
+    envVars:
+      - fromGroup: bus-shared
+      - key: DB_NAME
+        value: passenger_db
+      - key: Keycloak__Audience
+        value: passenger-api
+      - key: PORT
+        value: "8080"
+      - key: ASPNETCORE_URLS
+        value: http://+:8080
+
+  - type: pserv
+    name: notification-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./src/Notification/Dockerfile
+    dockerContext: .
+    envVars:
+      - fromGroup: bus-shared
+      - key: DB_NAME
+        value: notification_db
+      - key: Keycloak__Audience
+        value: notification-api
+      - key: PORT
+        value: "8080"
+      - key: ASPNETCORE_URLS
+        value: http://+:8080
+
+  - type: pserv
+    name: dispute-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./src/Dispute/Dockerfile
+    dockerContext: .
+    envVars:
+      - fromGroup: bus-shared
+      - key: DB_NAME
+        value: dispute_db
+      - key: Keycloak__Audience
+        value: dispute-api
+      - key: PORT
+        value: "8080"
+      - key: ASPNETCORE_URLS
+        value: http://+:8080
+
+  - type: pserv
+    name: rating-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./src/Rating/Dockerfile
+    dockerContext: .
+    envVars:
+      - fromGroup: bus-shared
+      - key: DB_NAME
+        value: rating_db
+      - key: Keycloak__Audience
+        value: rating-api
+      - key: PORT
+        value: "8080"
+      - key: ASPNETCORE_URLS
+        value: http://+:8080
+
+  # ---------- Public API gateway ----------
+  - type: web
+    name: bus-gateway
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./src/Gateway/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/live
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ASPNETCORE_URLS
+        value: http://+:8080
+      - key: PORT
+        value: "8080"
+      - key: Frontend__KeycloakClientId
+        value: bus-ticketing-app
+      - key: Frontend__KeycloakAuthority
+        sync: false
+      - key: Cors__AllowedOrigins__0
+        sync: false
+      - key: SERVICES_BOOKING_HOST
+        fromService:
+          name: booking-api
+          type: pserv
+          property: hostport
+      - key: SERVICES_TRIP_HOST
+        fromService:
+          name: trip-api
+          type: pserv
+          property: hostport
+      - key: SERVICES_BUSPROVIDER_HOST
+        fromService:
+          name: busprovider-api
+          type: pserv
+          property: hostport
+      - key: SERVICES_PAYMENT_HOST
+        fromService:
+          name: payment-api
+          type: pserv
+          property: hostport
+      - key: SERVICES_PASSENGER_HOST
+        fromService:
+          name: passenger-api
+          type: pserv
+          property: hostport
+      - key: SERVICES_NOTIFICATION_HOST
+        fromService:
+          name: notification-api
+          type: pserv
+          property: hostport
+      - key: SERVICES_DISPUTE_HOST
+        fromService:
+          name: dispute-api
+          type: pserv
+          property: hostport
+      - key: SERVICES_RATING_HOST
+        fromService:
+          name: rating-api
+          type: pserv
+          property: hostport

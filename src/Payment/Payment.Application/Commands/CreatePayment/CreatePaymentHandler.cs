@@ -1,52 +1,36 @@
 using MediatR;
 using Payment.Application.DTOs;
+using Payment.Application.Mapping;
 using Payment.Domain.Repositories;
 using Payment.Domain.Entities;
 using Payment.Domain.ValueObjects;
-using Payment.Domain.Events;   
-using Payment.Application.Interfaces;   // ✅ Add this
 
 namespace Payment.Application.Commands.CreatePayment;
 
 public class CreatePaymentHandler : IRequestHandler<CreatePaymentCommand, PaymentDto>
 {
     private readonly IPaymentRepository _repository;
-    private readonly IEventPublisher _publisher; // ✅ Inject RabbitMQPublisher
 
-    public CreatePaymentHandler(IPaymentRepository repository, IEventPublisher publisher)
+    public CreatePaymentHandler(IPaymentRepository repository)
     {
         _repository = repository;
-        _publisher = publisher;
     }
 
     public async Task<PaymentDto> Handle(CreatePaymentCommand request, CancellationToken cancellationToken)
     {
-        // 1️⃣ Create Money value object
+        var existing = await _repository.GetByBookingIdAsync(request.BookingId);
+        if (existing is not null)
+        {
+            return PaymentMapping.ToDto(existing);
+        }
+
         var money = new Money(request.Amount, request.Currency);
+        // Default until passenger chooses Bank / Telebirr on the payment page.
+        var payment = new PaymentEntity(request.BookingId, money, PaymentMethod.MobileMoney);
 
-        // 2️⃣ Create Payment entity
-        var payment = new PaymentEntity(
-            request.BookingId,
-            money,
-            PaymentMethod.Card // or map from request
-        );
-
-        // 3️⃣ Save to DB
         await _repository.AddAsync(payment);
-        
-        // 4️⃣ Simulate success
-        payment.MarkAsSuccess(); 
-
         await _repository.SaveChangesAsync();
 
-        // 5️⃣ Return DTO
-        return new PaymentDto
-        {
-            Id = payment.Id,
-            BookingId = payment.BookingId,
-            Amount = payment.Amount.Amount,
-            Currency = payment.Amount.Currency,
-            Status = payment.Status.ToString()
-        };
+        return PaymentMapping.ToDto(payment);
     }
 }

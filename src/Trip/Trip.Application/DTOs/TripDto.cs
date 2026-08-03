@@ -3,6 +3,8 @@ namespace Trip.Application.DTOs;
 public sealed class TripDto
 {
     public Guid TripId { get; init; }
+    public Guid BusId { get; init; }
+    public Guid RouteId { get; init; }
     public string Status { get; init; } = default!;
 
     public DateOnly DepartureDate { get; init; }

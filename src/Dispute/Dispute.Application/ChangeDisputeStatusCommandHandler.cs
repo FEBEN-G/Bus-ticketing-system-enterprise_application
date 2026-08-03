@@ -19,7 +19,7 @@ internal sealed class ChangeDisputeStatusCommandHandler : ICommandHandler<Change
 
         if (dispute is null)
         {
-            throw new InvalidOperationException("Dispute not found.");
+            throw new KeyNotFoundException("Dispute not found.");
         }
 
         var newStatus = DisputeStatus.FromCode(request.Status);

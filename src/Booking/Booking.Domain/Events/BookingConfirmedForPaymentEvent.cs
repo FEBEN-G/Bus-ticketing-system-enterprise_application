@@ -1,5 +1,5 @@
-using global::Booking.Domain;
+namespace Booking.Domain.Events;
 
-// This is a new record event used to notify Payment module
+/// <summary>Integration event consumed by the Payment service to initiate payment.</summary>
 public record BookingConfirmedForPaymentEvent(Guid BookingId, decimal TotalAmount)
     : BookingConfirmedDomainEvent(BookingId, TotalAmount);

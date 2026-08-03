@@ -1,3 +1,19 @@
 # Build outputs
 **/bin/
 **/obj/
+**/publish/
+
+# IDE
+.vs/
+.idea/
+*.user
+
+# Secrets and local environment
+.env
+
+# Local run artifacts
+.run-logs/
+
+# Test results
+**/TestResults/
+*.trx

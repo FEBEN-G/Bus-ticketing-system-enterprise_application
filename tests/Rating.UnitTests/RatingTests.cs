@@ -9,7 +9,6 @@ public class RatingTests
     [Fact]
     public void Constructor_ShouldCreateRating_WhenValid()
     {
-        // Arrange
         var id = Guid.NewGuid();
         var tripId = Guid.NewGuid();
         var userId = Guid.NewGuid();
@@ -17,19 +16,17 @@ public class RatingTests
         var stars = new Score(5);
         var comment = "Excellent!";
 
-        // Act
         var rating = new Rating.Domain.Aggregates.Rating(id, tripId, userId, targetId, stars, comment);
 
-        // Assert
         Assert.Equal(id, rating.Id);
         Assert.Equal(tripId, rating.TripId);
         Assert.Equal(stars, rating.Stars);
+        Assert.Equal(comment, rating.Comment);
     }
 
     [Fact]
     public void Constructor_ShouldThrowException_WhenTripIdIsEmpty()
     {
-        // Act & Assert
         Assert.Throws<InvalidOperationException>(() => new Rating.Domain.Aggregates.Rating(
             Guid.NewGuid(),
             Guid.Empty,
@@ -42,7 +39,6 @@ public class RatingTests
     [Fact]
     public void Constructor_ShouldThrowException_WhenUserIdIsEmpty()
     {
-        // Act & Assert
         Assert.Throws<InvalidOperationException>(() => new Rating.Domain.Aggregates.Rating(
             Guid.NewGuid(),
             Guid.NewGuid(),
@@ -50,5 +46,19 @@ public class RatingTests
             Guid.NewGuid(),
             new Score(5),
             "Comment"));
+    }
+
+    [Fact]
+    public void Score_ShouldRejectOutOfRangeValues()
+    {
+        Assert.ThrowsAny<Exception>(() => new Score(0));
+        Assert.ThrowsAny<Exception>(() => new Score(6));
+    }
+
+    [Fact]
+    public void Score_ShouldAcceptBoundaryValues()
+    {
+        Assert.Equal(1, new Score(1).Value);
+        Assert.Equal(5, new Score(5).Value);
     }
 }

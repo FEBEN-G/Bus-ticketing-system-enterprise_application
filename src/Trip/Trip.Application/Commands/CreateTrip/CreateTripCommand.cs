@@ -10,4 +10,4 @@ public sealed record CreateTripCommand(
     TravelDateTime DepartureTime,
     TravelDateTime ArrivalTime,
     TripPrice Price
-) : IRequest;
+) : IRequest<Unit>;

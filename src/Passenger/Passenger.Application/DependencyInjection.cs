@@ -1,3 +1,5 @@
+using BuildingBlocks.Application.Validation;
+using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -5,10 +7,16 @@ namespace Passenger.Application;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddPassengerApplication(this IServiceCollection services)
+    public static IServiceCollection AddApplication(this IServiceCollection services)
     {
-        // MediatR v11 registration
-        services.AddMediatR(typeof(DependencyInjection).Assembly);
+        services.AddMediatR(configuration =>
+        {
+            configuration.RegisterServicesFromAssembly(typeof(DependencyInjection).Assembly);
+        });
+
+        services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
+
         return services;
     }
 }

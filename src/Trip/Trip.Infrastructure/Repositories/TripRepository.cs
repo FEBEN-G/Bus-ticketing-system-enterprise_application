@@ -21,6 +21,19 @@ public sealed class TripRepository : ITripRepository
             .FirstOrDefaultAsync(t => t.TripId == tripId, ct);
     }
 
+    public async Task<IReadOnlyList<TripAggregate>> ListAsync(CancellationToken ct)
+    {
+        var trips = await _context.Trips
+            .Include(t => t.Seats)
+            .AsNoTracking()
+            .ToListAsync(ct);
+
+        return trips
+            .OrderBy(t => t.DepartureTime.Date)
+            .ThenBy(t => t.DepartureTime.Time)
+            .ToList();
+    }
+
     public async Task AddAsync(TripAggregate trip, CancellationToken ct)
     {
         await _context.Trips.AddAsync(trip, ct);

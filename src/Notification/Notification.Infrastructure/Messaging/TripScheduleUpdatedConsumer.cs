@@ -1,71 +1,39 @@
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Notification.Domain;
-using Notification.Domain.Entities;
-using RabbitMQ.Client;
-using RabbitMQ.Client.Events;
-using System.Text;
-using System.Text.Json;
+using BuildingBlocks.Infrastructure.Messaging;
+using Microsoft.Extensions.Logging;
+using Newtonsoft.Json;
 
 namespace Notification.Infrastructure.Messaging;
 
-public class TripScheduleUpdatedConsumer : BackgroundService
+internal sealed class TripScheduleUpdatedConsumer : RabbitMqConsumerService
 {
-    private readonly IConnection _connection;
-    private readonly IServiceScopeFactory _scopeFactory;
-
     public TripScheduleUpdatedConsumer(
-        IConnection connection,
-        IServiceScopeFactory scopeFactory)
+        IServiceProvider serviceProvider,
+        IRabbitMqConnectionAccessor connectionAccessor,
+        ILogger<TripScheduleUpdatedConsumer> logger)
+        : base(serviceProvider, connectionAccessor, new RabbitMqConsumerOptions
+        {
+            Exchange = MessagingConventions.Exchanges.Trip,
+            Queue = "notification.trip-schedule-updated",
+            RoutingKeys = [MessagingConventions.RoutingKeys.TripScheduleUpdated]
+        }, logger)
     {
-        _connection = connection;
-        _scopeFactory = scopeFactory;
     }
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task HandleMessageAsync(
+        string messageJson,
+        IServiceProvider scopedServices,
+        CancellationToken cancellationToken)
     {
-        var channel = _connection.CreateModel();
-
-        channel.ExchangeDeclare("trip.exchange", ExchangeType.Fanout, durable: true);
-        channel.QueueDeclare(
-            queue: "notification.trip.updates",
-            durable: true,
-            exclusive: false,
-            autoDelete: false
-        );
-
-        channel.QueueBind(
-            queue: "notification.trip.updates",
-            exchange: "trip.exchange",
-            routingKey: ""
-        );
-
-        var consumer = new EventingBasicConsumer(channel);
-
-        consumer.Received += async (_, ea) =>
+        var message = JsonConvert.DeserializeObject<TripScheduleUpdatedMessage>(messageJson);
+        if (message is null || message.TripId == Guid.Empty)
         {
-            var body = ea.Body.ToArray();
-            var message = Encoding.UTF8.GetString(body);
+            throw new InvalidOperationException("Malformed trip.schedule-updated message payload.");
+        }
 
-            Console.WriteLine($"[Notification] Received TripScheduleUpdatedEvent: {message}");
-
-            try
-            {
-                // Simple logic: notify all users affected or just log
-                // In a real system, we'd lookup bookings for this trip
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[Notification] Error: {ex.Message}");
-            }
-        };
-
-        channel.BasicConsume(
-            queue: "notification.trip.updates",
-            autoAck: true,
-            consumer: consumer
-        );
-
+        // Persisting fan-out notifications for affected passengers requires Booking/Trip
+        // lookups; acknowledge and validate the payload shape for now.
         return Task.CompletedTask;
     }
+
+    private sealed record TripScheduleUpdatedMessage(Guid TripId);
 }

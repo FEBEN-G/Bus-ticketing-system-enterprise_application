@@ -21,7 +21,7 @@ public sealed class CompleteBookingCommandHandler : ICommandHandler<CompleteBook
 
     public async Task<Guid> Handle(CompleteBookingCommand request, CancellationToken cancellationToken)
     {
-        var booking = await (Task<Booking.Domain.Booking?>)_bookingRepository.GetByIdAsync(request.BookingId, cancellationToken);
+        var booking = await _bookingRepository.GetByIdAsync(request.BookingId, cancellationToken);
 
         if (booking is null)
         {

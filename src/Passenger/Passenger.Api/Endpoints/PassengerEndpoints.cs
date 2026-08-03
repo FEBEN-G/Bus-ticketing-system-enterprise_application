@@ -1,4 +1,6 @@
+using BuildingBlocks.Web.Auth;
 using MediatR;
+using Passenger.Api.AuthAndMiddleware;
 using Passenger.Application.Commands.DeletePassenger;
 using Passenger.Application.Commands.RegisterPassenger;
 using Passenger.Application.Commands.UpdatePassenger;
@@ -14,31 +16,34 @@ public static class PassengerEndpoints
         var group = app.MapGroup("/passengers")
             .WithTags("Passengers");
 
-        // --- REGISTER PASSENGER: OPEN (no auth) ---
-        group.MapPost("/", RegisterPassenger);
+        // PassengerId is the Keycloak user `sub` so bookings stay tied to the JWT.
+        group.MapPost("/", RegisterPassenger)
+             .RequireAuthorization(AuthorizationPolicies.PassengerAccess);
 
-        // --- PROTECTED ROUTES ---
-        group.MapGet("/{id:guid}", GetPassengerById);
-             //.RequireAuthorization();
+        group.MapGet("/me", GetCurrentPassenger)
+             .RequireAuthorization(AuthorizationPolicies.PassengerAccess);
+
+        group.MapGet("/{id:guid}", GetPassengerById)
+             .RequireAuthorization(AuthorizationPolicies.PassengerAccess);
 
         group.MapPut("/{id:guid}", UpdatePassenger)
-             .RequireAuthorization();
+             .RequireAuthorization(AuthorizationPolicies.PassengerAccess);
 
         group.MapDelete("/{id:guid}", DeletePassenger)
-             .RequireAuthorization();
+             .RequireAuthorization(AuthorizationPolicies.PassengerAccess);
 
         return app;
     }
 
     private static async Task<IResult> RegisterPassenger(
         RegisterPassengerRequest request,
-        IMediator mediator,
+        ISender sender,
+        HttpContext http,
         CancellationToken ct)
     {
-        // Generate new PassengerId
-        var passengerId = PassengerId.New();
+        var passengerId = http.User.GetPassengerIdOrThrow();
 
-        var dto = await mediator.Send(new RegisterPassengerCommand(
+        var dto = await sender.Send(new RegisterPassengerCommand(
             PassengerId: passengerId,
             FirstName: request.FirstName,
             LastName: request.LastName,
@@ -50,28 +55,38 @@ public static class PassengerEndpoints
         return Results.Created($"/passengers/{dto.Id}", dto);
     }
 
-    private static async Task<IResult> GetPassengerById(
-        Guid id,
-        IMediator mediator,
+    private static async Task<IResult> GetCurrentPassenger(
+        ISender sender,
         HttpContext http,
         CancellationToken ct)
     {
-        // EnforceSelfOrAdmin(http.User, PassengerId.FromGuid(id));
+        var passengerId = http.User.GetPassengerIdOrThrow();
+        var dto = await sender.Send(new GetPassengerByIdQuery(passengerId), ct);
+        return dto is null ? Results.NotFound() : Results.Ok(dto);
+    }
 
-        var dto = await mediator.Send(new GetPassengerByIdQuery(PassengerId.FromGuid(id)), ct);
+    private static async Task<IResult> GetPassengerById(
+        Guid id,
+        ISender sender,
+        HttpContext http,
+        CancellationToken ct)
+    {
+        EnforceSelfOrAdmin(http.User, PassengerId.FromGuid(id));
+
+        var dto = await sender.Send(new GetPassengerByIdQuery(PassengerId.FromGuid(id)), ct);
         return dto is null ? Results.NotFound() : Results.Ok(dto);
     }
 
     private static async Task<IResult> UpdatePassenger(
         Guid id,
         UpdatePassengerRequest request,
-        IMediator mediator,
+        ISender sender,
         HttpContext http,
         CancellationToken ct)
     {
         EnforceSelfOrAdmin(http.User, PassengerId.FromGuid(id));
 
-        var dto = await mediator.Send(new UpdatePassengerCommand(
+        var dto = await sender.Send(new UpdatePassengerCommand(
             PassengerId: PassengerId.FromGuid(id),
             FirstName: request.FirstName,
             LastName: request.LastName,
@@ -85,30 +100,26 @@ public static class PassengerEndpoints
 
     private static async Task<IResult> DeletePassenger(
         Guid id,
-        IMediator mediator,
+        ISender sender,
         HttpContext http,
         CancellationToken ct)
     {
         EnforceSelfOrAdmin(http.User, PassengerId.FromGuid(id));
 
-        await mediator.Send(new DeletePassengerCommand(PassengerId.FromGuid(id)), ct);
+        await sender.Send(new DeletePassengerCommand(PassengerId.FromGuid(id)), ct);
         return Results.NoContent();
     }
 
     private static void EnforceSelfOrAdmin(System.Security.Claims.ClaimsPrincipal user, PassengerId routeId)
     {
-        // Use your Keycloak claims logic
-        var roleClaim = user.Claims.FirstOrDefault(c => c.Type == "role")?.Value;
+        if (user.IsAdmin()) return;
 
-        if (roleClaim == "admin") return;
-
-        var selfIdClaim = user.Claims.FirstOrDefault(c => c.Type == "sub")?.Value;
-        if (selfIdClaim == null || selfIdClaim != routeId.Value.ToString())
+        var selfId = user.GetPassengerIdOrThrow();
+        if (selfId != routeId)
             throw new UnauthorizedAccessException("You are not allowed to access this passenger.");
     }
 }
 
-// Request DTOs
 public sealed record RegisterPassengerRequest(
     string FirstName,
     string LastName,

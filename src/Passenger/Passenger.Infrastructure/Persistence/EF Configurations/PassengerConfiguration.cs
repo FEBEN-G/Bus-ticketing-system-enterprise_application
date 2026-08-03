@@ -64,8 +64,5 @@ public sealed class PassengerConfiguration : IEntityTypeConfiguration<Passenger.
             .HasConversion(statusConverter)
             .HasColumnName("status")
             .IsRequired();
-
-        // Ignore domain events
-        builder.Ignore(x => x.DomainEvents);
     }
 }

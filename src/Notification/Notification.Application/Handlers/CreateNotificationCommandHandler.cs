@@ -1,32 +1,31 @@
-// Notification.Application/Handlers/CreateNotificationCommandHandler.cs
 using MediatR;
-using Notification.Application.Commands;
 using Notification.Domain;
 using Notification.Domain.Entities;
 
-namespace Notification.Application.Handlers
+namespace Notification.Application.Handlers;
+
+public sealed class CreateNotificationCommandHandler : IRequestHandler<Commands.CreateNotificationCommand, Guid>
 {
-    public class CreateNotificationCommandHandler : IRequestHandler<CreateNotificationCommand, Guid>
+    private readonly INotificationRepository _repository;
+
+    public CreateNotificationCommandHandler(INotificationRepository repository)
     {
-        private readonly INotificationRepository _repository;
+        _repository = repository;
+    }
 
-        public CreateNotificationCommandHandler(INotificationRepository repository)
+    public async Task<Guid> Handle(Commands.CreateNotificationCommand request, CancellationToken cancellationToken)
+    {
+        var notification = new NotificationEntity
         {
-            _repository = repository;
-        }
+            Id = Guid.NewGuid(),
+            UserId = request.UserId,
+            Message = request.Message,
+            CreatedAt = DateTime.UtcNow,
+            IsRead = false
+        };
 
-        public async Task<Guid> Handle(CreateNotificationCommand request, CancellationToken cancellationToken)
-        {
-            var notification = new NotificationEntity
-            {
-                Id = Guid.NewGuid(),
-                Message = request.Message,
-                CreatedAt = DateTime.UtcNow
-            };
+        await _repository.AddAsync(notification);
 
-            await _repository.AddAsync(notification);
-
-            return notification.Id;
-        }
+        return notification.Id;
     }
 }

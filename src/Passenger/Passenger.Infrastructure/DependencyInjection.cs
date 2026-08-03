@@ -1,50 +1,39 @@
+using BuildingBlocks.Infrastructure;
+using BuildingBlocks.Infrastructure.Persistence;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Passenger.Application.Abstractions;
+using Passenger.Domain.Events;
 using Passenger.Domain.Repositories;
-using Passenger.Infrastructure.Outbox;
 using Passenger.Infrastructure.Persistence.DbContext;
 using Passenger.Infrastructure.Repositories;
 using Passenger.Infrastructure.Time;
-using Quartz;
 
 namespace Passenger.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddPassengerInfrastructure(
+    public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddDbContext<PassengerDbContext>(options =>
-        {
-            var connectionString = configuration.GetConnectionString("PassengerDb");
-            if (string.IsNullOrWhiteSpace(connectionString))
-                throw new InvalidOperationException("Connection string 'PassengerDb' is not configured.");
+        var connectionString = PostgresConnectionString.Resolve(configuration, "passenger_db");
 
-            options.UseNpgsql(connectionString);
-        });
+        services.AddDbContext<PassengerDbContext>(options =>
+            options.UseNpgsql(connectionString));
 
         services.AddScoped<IPassengerRepository, PassengerRepository>();
         services.AddSingleton<IDateTimeProvider, SystemDateTimeProvider>();
 
-        services.Configure<OutboxProcessingOptions>(opts =>
-            configuration.GetSection("OutboxProcessing").Bind(opts));
+        services.AddRabbitMqMessaging<PassengerDbContext>(configuration);
 
-        services.AddQuartz(q =>
+        services.AddOutboxProcessing<PassengerDbContext>(outbox =>
         {
-            var jobKey = new JobKey("Passenger.OutboxProcessor");
-            q.AddJob<ProcessOutboxMessagesJob>(opts => opts.WithIdentity(jobKey));
-
-            q.AddTrigger(opts => opts
-                .ForJob(jobKey)
-                .WithIdentity("Passenger.OutboxProcessor.Trigger")
-                .StartNow()
-                .WithSimpleSchedule(x => x.WithInterval(TimeSpan.FromSeconds(5)).RepeatForever()));
+            outbox.ExchangeName = MessagingConventions.Exchanges.Passenger;
+            outbox.MapEvent<PassengerRegistered>(MessagingConventions.RoutingKeys.PassengerRegistered);
         });
-
-        services.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
 
         return services;
     }

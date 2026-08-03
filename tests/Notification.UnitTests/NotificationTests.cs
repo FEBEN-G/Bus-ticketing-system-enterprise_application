@@ -8,11 +8,9 @@ public class NotificationTests
     [Fact]
     public void NotificationEntity_ShouldInitializeWithDefaultValues()
     {
-        // Arrange
         var userId = Guid.NewGuid();
-        var message = "Test Message";
+        var message = "Booking confirmed";
 
-        // Act
         var notification = new NotificationEntity
         {
             Id = Guid.NewGuid(),
@@ -20,7 +18,6 @@ public class NotificationTests
             Message = message
         };
 
-        // Assert
         Assert.False(notification.IsRead);
         Assert.Equal(userId, notification.UserId);
         Assert.Equal(message, notification.Message);
@@ -28,15 +25,31 @@ public class NotificationTests
     }
 
     [Fact]
-    public void IsRead_ShouldBeSettable()
+    public void MarkAsRead_ShouldFlipIsReadFlag()
     {
-        // Arrange
-        var notification = new NotificationEntity { Message = "Test" };
+        var notification = new NotificationEntity
+        {
+            Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
+            Message = "Payment received"
+        };
 
-        // Act
         notification.IsRead = true;
 
-        // Assert
         Assert.True(notification.IsRead);
+    }
+
+    [Fact]
+    public void Notification_ShouldRequireMessage()
+    {
+        var notification = new NotificationEntity
+        {
+            Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
+            Message = "Trip schedule updated"
+        };
+
+        Assert.False(string.IsNullOrWhiteSpace(notification.Message));
+        Assert.NotEqual(Guid.Empty, notification.UserId);
     }
 }

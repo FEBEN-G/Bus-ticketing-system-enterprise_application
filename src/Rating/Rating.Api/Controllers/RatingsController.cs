@@ -1,10 +1,11 @@
+using BuildingBlocks.Web.Auth;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Rating.Application.Commands.CreateRating;
 using Rating.Application.Queries.GetRatingsByTrip;
 using Rating.Application.Queries.GetRatingsByUser;
 using Rating.Application.DTOs;
-
 
 namespace Rating.Api.Controllers;
 
@@ -12,15 +13,15 @@ namespace Rating.Api.Controllers;
 [Route("ratings")]
 public sealed class RatingsController : ControllerBase
 {
-    private readonly IMediator _mediator;
+    private readonly ISender _sender;
 
-    public RatingsController(IMediator mediator)
+    public RatingsController(ISender sender)
     {
-        _mediator = mediator;
+        _sender = sender;
     }
 
-    // POST /ratings
     [HttpPost]
+    [Authorize(Policy = AuthorizationPolicies.PassengerAccess)]
     public async Task<IActionResult> CreateRating([FromBody] CreateRatingRequest request)
     {
         var command = new CreateRatingCommand(
@@ -31,34 +32,27 @@ public sealed class RatingsController : ControllerBase
             request.Comment
         );
 
-        try
-        {
-            var ratingId = await _mediator.Send(command);
-            return CreatedAtAction(
-                nameof(GetRatingsByTrip),
-                new { tripId = request.TripId },
-                new { id = ratingId }
-            );
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+        var ratingId = await _sender.Send(command);
+        return CreatedAtAction(
+            nameof(GetRatingsByTrip),
+            new { tripId = request.TripId },
+            new { id = ratingId }
+        );
     }
 
-    // GET /ratings/{tripId}
     [HttpGet("{tripId:guid}")]
+    [Authorize(Policy = AuthorizationPolicies.AuthenticatedAccess)]
     public async Task<IActionResult> GetRatingsByTrip(Guid tripId)
     {
-        var result = await _mediator.Send(new GetRatingsByTripQuery(tripId));
+        var result = await _sender.Send(new GetRatingsByTripQuery(tripId));
         return Ok(result);
     }
 
-    // GET /ratings/user/{userId}
     [HttpGet("user/{userId:guid}")]
+    [Authorize(Policy = AuthorizationPolicies.PassengerAccess)]
     public async Task<IActionResult> GetRatingsByUser(Guid userId)
     {
-        var result = await _mediator.Send(new GetRatingsByUserQuery(userId));
+        var result = await _sender.Send(new GetRatingsByUserQuery(userId));
         return Ok(result);
     }
 }

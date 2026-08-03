@@ -1,52 +1,30 @@
+using BuildingBlocks.Infrastructure;
+using BuildingBlocks.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Payment.Domain.Entities;
-using Payment.Infrastructure.Persistence.Configurations;
 
-namespace Payment.Infrastructure.Persistence
+namespace Payment.Infrastructure.Persistence;
+
+public class PaymentDbContext : DbContext
 {
-    public class PaymentDbContext : DbContext
+    public DbSet<PaymentEntity> Payments => Set<PaymentEntity>();
+
+    public PaymentDbContext(DbContextOptions<PaymentDbContext> options)
+        : base(options)
     {
-        public DbSet<PaymentEntity> Payments { get; set; } = null!;
-        public DbSet<Payment.Application.OutboxMessage> OutboxMessages { get; set; } = null!;
+    }
 
-        public PaymentDbContext(DbContextOptions<PaymentDbContext> options)
-            : base(options)
-        {
-        }
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(PaymentDbContext).Assembly);
+        modelBuilder.ApplyMessagingConfigurations();
 
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            modelBuilder.ApplyConfiguration(new PaymentEntityConfiguration());
-            modelBuilder.ApplyConfigurationsFromAssembly(typeof(PaymentDbContext).Assembly);
-            base.OnModelCreating(modelBuilder);
-        }
+        base.OnModelCreating(modelBuilder);
+    }
 
-        public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
-        {
-            var domainEvents = ChangeTracker
-                .Entries<PaymentEntity>()
-                .Select(entry => entry.Entity)
-                .SelectMany(entity =>
-                {
-                    var events = entity.GetDomainEvents();
-                    entity.ClearDomainEvents();
-                    return events;
-                })
-                .ToList();
-
-            var outboxMessages = domainEvents.Select(domainEvent => new Payment.Application.OutboxMessage(
-                Guid.NewGuid(),
-                DateTime.UtcNow,
-                domainEvent.GetType().Name,
-                Newtonsoft.Json.JsonConvert.SerializeObject(domainEvent, new Newtonsoft.Json.JsonSerializerSettings
-                {
-                    TypeNameHandling = Newtonsoft.Json.TypeNameHandling.All
-                })))
-                .ToList();
-
-            await OutboxMessages.AddRangeAsync(outboxMessages, cancellationToken);
-
-            return await base.SaveChangesAsync(cancellationToken);
-        }
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        this.AddDomainEventsToOutbox();
+        return base.SaveChangesAsync(cancellationToken);
     }
 }

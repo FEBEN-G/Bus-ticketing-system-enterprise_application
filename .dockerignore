@@ -1,0 +1,14 @@
+**/bin/
+**/obj/
+**/.vs/
+**/.idea/
+**/*.user
+.git/
+.github/
+docs/
+terminals/
+tests/
+docker-compose.yml
+.env
+.env.example
+README.md

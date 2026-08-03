@@ -1,3 +1,5 @@
+using BuildingBlocks.Infrastructure;
+using BuildingBlocks.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using RatingEntity = Rating.Domain.Aggregates.Rating;
@@ -13,7 +15,6 @@ public sealed class RatingDbContext : DbContext
     }
 
     public DbSet<RatingEntity> Ratings => Set<RatingEntity>();
-    public DbSet<Rating.Application.OutboxMessage> OutboxMessages => Set<Rating.Application.OutboxMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -43,13 +44,12 @@ public sealed class RatingDbContext : DbContext
                    .IsRequired();
         });
 
-        modelBuilder.ApplyConfigurationsFromAssembly(typeof(RatingDbContext).Assembly);
+        modelBuilder.ApplyMessagingConfigurations();
     }
 
-    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
-        // Note: Currently Rating aggregate doesn't have domain events, but we implement this for compliance.
-        return await base.SaveChangesAsync(cancellationToken);
+        this.AddDomainEventsToOutbox();
+        return base.SaveChangesAsync(cancellationToken);
     }
 }
-

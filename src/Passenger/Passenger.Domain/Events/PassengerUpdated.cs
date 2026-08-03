@@ -10,4 +10,7 @@ public sealed record PassengerUpdated(
     PhoneNumber PhoneNumber,
     PassengerStatusCode Status,
     DateTime OccurredOnUtc
-) : IDomainEvent;
+) : IDomainEvent
+{
+    public DateTime OccurredOn => OccurredOnUtc;
+}

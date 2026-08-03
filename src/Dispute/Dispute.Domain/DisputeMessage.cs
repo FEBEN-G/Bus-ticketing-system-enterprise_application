@@ -5,8 +5,8 @@ public sealed class DisputeMessage : Entity
     private DisputeMessage() { } // EF Core
 
     private DisputeMessage(Guid disputeId, string senderRole, string messageText)
+        : base(Guid.NewGuid())
     {
-        Id = Guid.NewGuid();
         DisputeId = disputeId;
         SenderRole = senderRole;
         MessageText = messageText;

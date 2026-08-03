@@ -1,15 +1,21 @@
 {
   "realm": "bus-ticketing",
   "enabled": true,
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 1800,
   "roles": {
     "realm": [
       {
         "name": "admin",
-        "description": "Administrator role"
+        "description": "Platform administrator"
       },
       {
         "name": "passenger",
-        "description": "Passenger role"
+        "description": "Passenger booking trips"
+      },
+      {
+        "name": "provider",
+        "description": "Bus provider / fleet operator"
       }
     ]
   },
@@ -32,19 +38,92 @@
         "offline_access",
         "uma_authorization"
       ]
+    },
+    {
+      "username": "passenger",
+      "enabled": true,
+      "email": "passenger@example.com",
+      "firstName": "Pat",
+      "lastName": "Passenger",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "passenger",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "passenger",
+        "offline_access",
+        "uma_authorization"
+      ]
+    },
+    {
+      "username": "provider",
+      "enabled": true,
+      "email": "provider@example.com",
+      "firstName": "Pro",
+      "lastName": "Provider",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "provider",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "provider",
+        "offline_access",
+        "uma_authorization"
+      ]
     }
   ],
   "clients": [
     {
-      "clientId": "booking-api",
+      "clientId": "bus-ticketing-app",
+      "name": "Bus Ticketing client application",
       "enabled": true,
       "publicClient": true,
       "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": true,
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/*##http://localhost:3000##http://localhost:5173/*##http://localhost:5173##http://localhost:4200/*##http://localhost:4200##http://127.0.0.1:3000/*##http://127.0.0.1:3000##http://127.0.0.1:5173/*##http://127.0.0.1:5173##http://127.0.0.1:4200/*##http://127.0.0.1:4200##https://*.onrender.com/*##https://*.onrender.com"
+      },
       "webOrigins": [
-        "*"
+        "http://localhost:8000",
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://localhost:4200",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:4200",
+        "https://*.onrender.com",
+        "+"
       ],
       "redirectUris": [
-        "*"
+        "http://localhost:8000/*",
+        "http://localhost:3000",
+        "http://localhost:3000/",
+        "http://localhost:3000/*",
+        "http://localhost:5173",
+        "http://localhost:5173/",
+        "http://localhost:5173/*",
+        "http://localhost:4200",
+        "http://localhost:4200/",
+        "http://localhost:4200/*",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:3000/",
+        "http://127.0.0.1:3000/*",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:5173/",
+        "http://127.0.0.1:5173/*",
+        "http://127.0.0.1:4200",
+        "http://127.0.0.1:4200/",
+        "http://127.0.0.1:4200/*",
+        "https://*.onrender.com",
+        "https://*.onrender.com/",
+        "https://*.onrender.com/*"
       ],
       "defaultClientScopes": [
         "web-origins",
@@ -52,19 +131,137 @@
         "profile",
         "roles",
         "email"
+      ],
+      "protocolMappers": [
+        {
+          "name": "audience-booking-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "booking-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience-trip-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "trip-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience-busprovider-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "busprovider-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience-payment-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "payment-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience-passenger-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "passenger-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience-notification-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "notification-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience-dispute-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "dispute-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience-rating-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "rating-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
       ]
+    },
+    {
+      "clientId": "booking-api",
+      "enabled": true,
+      "bearerOnly": true
+    },
+    {
+      "clientId": "trip-api",
+      "enabled": true,
+      "bearerOnly": true
+    },
+    {
+      "clientId": "busprovider-api",
+      "enabled": true,
+      "bearerOnly": true
+    },
+    {
+      "clientId": "payment-api",
+      "enabled": true,
+      "bearerOnly": true
+    },
+    {
+      "clientId": "passenger-api",
+      "enabled": true,
+      "bearerOnly": true
+    },
+    {
+      "clientId": "notification-api",
+      "enabled": true,
+      "bearerOnly": true
     },
     {
       "clientId": "dispute-api",
       "enabled": true,
-      "publicClient": true,
-      "directAccessGrantsEnabled": true,
-      "webOrigins": [
-        "*"
-      ],
-      "redirectUris": [
-        "*"
-      ]
+      "bearerOnly": true
+    },
+    {
+      "clientId": "rating-api",
+      "enabled": true,
+      "bearerOnly": true
     }
   ]
 }
